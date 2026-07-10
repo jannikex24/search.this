@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <TextView
+        android:id="@+id/Appcontainer_explanation_Title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/roundet_font"
+        android:text="@string/assistant_1"
+        android:textColor="#43668E"
+        android:textSize="24sp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="64dp" />
+
+    <TextView
+        android:id="@+id/appcontainer_explanation_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/roundet_font"
+        android:text="@string/assistant_2"
+        android:textColor="#43668E"
+        android:textSize="24sp"
+        android:paddingLeft="32dp"
+        android:layout_marginTop="8dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/Appcontainer_explanation_Title"/>
+
+    <VideoView
+        android:id="@+id/animation_assistant"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintDimensionRatio="9:18"
+        app:layout_constraintTop_toBottomOf="@id/appcontainer_explanation_subtitle"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/appcontainer_explanation_1"
+        android:layout_marginTop="16dp" />
+
+    <TextView
+        android:id="@+id/appcontainer_explanation_1"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/assistant_3"
+        android:textSize="20sp"
+        android:fontFamily="@font/dotsbold"
+        android:textStyle="normal"
+        android:textColor="#0E3B62"
+        android:padding="8dp"
+        android:gravity="center_horizontal"
+        android:layout_marginBottom="100dp"
+        app:layout_constraintBaseline_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <ImageView
+        android:id="@+id/arrowIndicator"
+        android:layout_width="134dp"
+        android:layout_height="51dp"
+        android:layout_marginBottom="36dp"
+        android:src="@drawable/arrow_right_blue"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

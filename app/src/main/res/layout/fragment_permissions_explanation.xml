@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <TextView
+        android:id="@+id/permissionsExplanationTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/roundet_font"
+        android:text="@string/permission_explanation_1"
+        android:textColor="#43668E"
+        android:textSize="24sp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="64dp" />
+
+    <TextView
+        android:id="@+id/permissionsExplanationSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/roundet_font"
+        android:text="@string/permission_explanation_2"
+        android:textColor="#43668E"
+        android:textSize="24sp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/permissionsExplanationTitle"
+        android:paddingLeft="32dp"
+        android:layout_marginTop="8dp" />
+
+    <TextView
+        android:id="@+id/explanationText1"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="@string/permission_explanation_3"
+        android:textColor="#0E3B62"
+        android:fontFamily="@font/dotsbold"
+        android:textSize="18sp"
+        android:gravity="center_horizontal"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/permissionsExplanationSubtitle"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="32dp"
+        android:layout_marginEnd="32dp" />
+
+    <TextView
+        android:id="@+id/explanationText2"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="@string/permission_explanation_4"
+        android:textColor="#0E3B62"
+        android:fontFamily="@font/dotsbold"
+        android:gravity="center_horizontal"
+        android:textSize="18sp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/explanationText1"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="32dp"
+        android:layout_marginBottom="32dp" />
+
+    <ImageView
+        android:id="@+id/Image_PermissionExplanation"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:src="@drawable/permissions_explanation_image"
+        android:padding="50dp"
+        app:layout_constraintBottom_toTopOf="@id/explanationText3"
+        app:layout_constraintTop_toBottomOf="@id/explanationText2"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <TextView
+        android:id="@+id/explanationText3"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="@string/permission_explanation_5"
+        android:textColor="#A9C6FF"
+        android:fontFamily="@font/dots"
+        android:textSize="14sp"
+        android:gravity="center_horizontal"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/explanationText2"
+        app:layout_constraintBottom_toTopOf="@id/arrowIndicator_placeholder" />
+    <ImageView
+        android:id="@+id/Image_Data"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:src="@drawable/data"
+        android:padding="25dp"
+        app:layout_constraintBottom_toTopOf="@id/arrowIndicator_placeholder"
+        app:layout_constraintTop_toBottomOf="@id/explanationText3"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+    <ImageView
+        android:id="@+id/arrowIndicator_placeholder"
+        android:layout_width="134dp"
+        android:layout_height="51dp"
+        android:layout_marginBottom="36dp"
+        android:src="@drawable/arrow_right"
+        android:visibility="invisible"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <ImageView
+        android:id="@+id/arrowIndicator"
+        android:layout_width="134dp"
+        android:layout_height="51dp"
+        android:layout_marginBottom="36dp"
+        android:src="@drawable/arrow_right_blue"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

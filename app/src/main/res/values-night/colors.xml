@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background_primary">#121212</color>
+    <color name="text_primary">#FFFFFF</color>
+    <color name="status_bar_bg">#121212</color>
+    <color name="rounded_background">#465653</color>
+    <color name="search_edit_text">#000000</color>
+</resources>

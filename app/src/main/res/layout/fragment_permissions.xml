@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+        <TextView
+            android:id="@+id/permissionsTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/roundet_font"
+            android:text="@string/permissions_1"
+            android:textColor="#43668E"
+            android:textSize="24sp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            android:paddingLeft="32dp"
+            android:layout_marginTop="64dp" />
+
+    <TextView
+        android:id="@+id/permissionsSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingLeft="32dp"
+        android:fontFamily="@font/roundet_font"
+        android:text="@string/permissions_2"
+        android:textColor="#43668E"
+        android:textSize="24sp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/permissionsTitle" />
+
+    <TextView
+            android:id="@+id/overlayPermissionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/roundet_font"
+            android:text="@string/permissions_3"
+            android:textColor="#0E3B62"
+            android:textSize="30sp"
+            android:textStyle="bold"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/permissionsSubtitle"
+            android:layout_marginTop="48dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/overlayPermissionButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="#5A91C3"
+            android:paddingHorizontal="32dp"
+            android:text="@string/permissions_5"
+            android:textColor="@android:color/black"
+            app:cornerRadius="20dp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/overlayPermissionLabel"
+            android:layout_marginStart="32dp"
+            android:layout_marginTop="32dp"
+            android:layout_marginEnd="32dp" />
+
+        <TextView
+            android:id="@+id/contactsPermissionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/roundet_font"
+            android:text="@string/permissions_4"
+            android:textColor="#0E3B62"
+            android:textSize="30sp"
+            android:textStyle="bold"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/overlayPermissionButton"
+            android:layout_marginTop="48dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/contactsPermissionButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="#5A91C3"
+            android:paddingHorizontal="32dp"
+            android:text="@string/permissions_5"
+            android:textColor="@android:color/black"
+            app:cornerRadius="20dp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/contactsPermissionLabel"
+            android:layout_marginStart="32dp"
+            android:layout_marginTop="32dp"
+            android:layout_marginEnd="32dp" />
+    
+    <VideoView
+        android:id="@+id/video_view"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintDimensionRatio="16:9"
+        app:layout_constraintTop_toBottomOf="@id/contactsPermissionButton"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/arrowIndicator"
+        android:layout_marginTop="16dp" />
+
+    <ImageView
+        android:id="@+id/arrowIndicator"
+        android:layout_width="134dp"
+        android:layout_height="51dp"
+        android:layout_marginBottom="36dp"
+        android:src="@drawable/arrow_right_blue"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>

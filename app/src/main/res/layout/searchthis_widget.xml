@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_search_bar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/rounded_background"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/textWidget"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:gravity="center"
+        android:text="Search_this..."
+        android:textSize="15sp"
+        android:textColor="@color/text_primary"
+        android:fontFamily="@font/dotsbold"
+        android:textStyle="bold"
+        android:background="@drawable/edittext_rounded_background"
+        android:contentDescription="Greife immer schnell auf Search_this zu!"/>
+
+
+</LinearLayout>
