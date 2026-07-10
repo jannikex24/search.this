@@ -1,3 +1,5 @@
+package com.jannike.searchthis
+
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -55,7 +57,7 @@ class AdjustHeightFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        // Wichtig: VideoView null setzen, um Memory Leaks zu vermeiden
+        videoView?.stopPlayback()
         videoView = null
     }
 }

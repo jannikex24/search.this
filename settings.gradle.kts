@@ -19,6 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Searchthis"
-
-rootProject.name = "Search this"
 include(":app")

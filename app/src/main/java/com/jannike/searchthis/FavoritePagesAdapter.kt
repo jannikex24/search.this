@@ -16,8 +16,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
-import androidx.collection.emptyLongSet
-import androidx.compose.animation.core.animate
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 

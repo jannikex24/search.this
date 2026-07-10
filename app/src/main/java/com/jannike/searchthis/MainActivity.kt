@@ -27,86 +27,69 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 if (!Settings.canDrawOverlays(this)) {
                     println(getString(R.string.checkandrequestpermissions_1))
-// Optional: Eine Meldung an den Nutzer anzeigen, dass die Berechtigung fehlt
-// oder die App schließen, wenn sie ohne Overlay nicht funktioniert.
                 } else {
                     println(getString(R.string.checkandrequestpermissions_2))
-// Berechtigung erteilt, jetzt können wir den Service starten
-                    requestContactsPermission
+                    checkAndRequestContactsPermission()
                 }
             } else {
-// Auf älteren Android-Versionen ist die Berechtigung immer da, also Service starten
                 println(getString(R.string.checkandrequestpermissions_3))
-                requestContactsPermission
+                checkAndRequestContactsPermission()
             }
         }
 
     private fun checkAndRequestOverlayPermission() {
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-// Berechtigung ist nicht erteilt, fordere sie an
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
             )
             requestOverlayPermission.launch(intent)
         } else {
-// Berechtigung ist bereits erteilt oder nicht erforderlich (alte Android-Version)
             println(getString(R.string.checkandrequestpermissions_2))
-            requestContactsPermission
+            checkAndRequestContactsPermission()
         }
     }
-
 
     private fun startOverlayServiceAndFinish() {
         Intent(this, OverlayService::class.java).also { intent ->
             startService(intent)
         }
-
         finish()
     }
 
     private val requestContactsPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted: Boolean ->
             if (isGranted) {
-                // Berechtigung ERTEILT: Fahren Sie direkt mit der Kontakte-Logik fort
                 startOverlayServiceAndFinish()
             } else {
-                // BERECHTIGUNG VERWEIGERT: Rufen Sie die Handler-Funktion auf
-                showSettingsDialog()
+                handlePermissionDenied()
             }
         }
 
-    // In Ihrer Activity-Klasse
-
     private fun handlePermissionDenied() {
-        // 1. Crash verhindern und Benutzer informieren
         Toast.makeText(this, getString(R.string.Contactpermission_1), Toast.LENGTH_LONG).show()
 
-        // 2. Prüfen, ob der Benutzer DAUERHAFT abgelehnt hat
-        // (shouldShowRequestPermissionRationale gibt false zurück, wenn "Nicht mehr fragen" gewählt wurde)
         if (!ActivityCompat.shouldShowRequestPermissionRationale(this, CONTACTS_PERMISSION)) {
-            // Der Benutzer hat dauerhaft abgelehnt. Hier müssen wir zu den Einstellungen leiten.
             showSettingsDialog()
+        } else {
+            startOverlayServiceAndFinish()
         }
-        // Wenn shouldShowRequestPermissionRationale == true, hat der Benutzer nur einmal abgelehnt
-        // und kann beim nächsten Versuch erneut gefragt werden. Wir müssen hier nichts weiter tun.
     }
 
     private fun showSettingsDialog() {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.Contactpermissiondialog_1))
             .setMessage(getString((R.string.Contactpermissiondialog_2)))
-            .setPositiveButton(getString(R.string.Contactpermissiondialog_3)) { dialog, which ->
-                // Leitet den Benutzer direkt zu den App-Einstellungen weiter
+            .setPositiveButton(getString(R.string.Contactpermissiondialog_3)) { _, _ ->
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 val uri = Uri.fromParts("package", packageName, null)
                 intent.data = uri
                 startActivity(intent)
+                finish()
             }
-            .setNegativeButton(getString(R.string.Contactpermissiondialog_4)) { dialog, which ->
-                // Der Benutzer entscheidet, die Funktion nicht zu nutzen. Die App stürzt nicht ab.
+            .setNegativeButton(getString(R.string.Contactpermissiondialog_4)) { dialog, _ ->
                 dialog.dismiss()
+                startOverlayServiceAndFinish()
             }
             .show()
     }

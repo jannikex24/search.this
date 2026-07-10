@@ -55,6 +55,11 @@ import androidx.core.content.edit
 
 // Definiere die maximale Anzahl von Favoriten pro Seite
 
+data class CachedAppItem(
+    val packageName: String,
+    val appName: String,
+    val lowerCaseAppName: String
+)
 
 class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickListener, FavoriteItemClickListener {
 
@@ -63,11 +68,18 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
     private var windowManager: WindowManager? = null
     private lateinit var searchEditText: EditText
     private var searchResultAdapter: SearchResultAdapter? = null
+
+    private val isAutoKeyboardEnabled: Boolean
+        get() = getSharedPreferences("taskbar_settings", MODE_PRIVATE).getBoolean("auto_keyboard", false)
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private val searchHandler = Handler(Looper.getMainLooper())
     private var searchRunnable: Runnable? = null
     private var searchJob: Job? = null
+
+    private var cachedInstalledApps: List<CachedAppItem>? = null
+    private var cachedFavoritesList: MutableList<String>? = null
+    private var cachedFavoritesSet: Set<String>? = null
 
     private val FAVORITES_PREFS_NAME = "favorite_app_packages"
     private val FAVORITES_KEY = "pinned_apps"
@@ -101,18 +113,11 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
         Log.d(tag, "OverlayService onCreate")
 
         favoriteSharedPreferences = getSharedPreferences(FAVORITES_PREFS_NAME, MODE_PRIVATE)
-
         settingsSharedPreferences = getSharedPreferences("SearchThisPrefs", MODE_PRIVATE)
 
-
-
-        val keyboardSwitch = overlayView?.findViewById<MaterialSwitch>(R.id.Taskbar_Switch)
-
-        favoriteSharedPreferences = getSharedPreferences(FAVORITES_PREFS_NAME, MODE_PRIVATE)
-        settingsSharedPreferences = getSharedPreferences("SearchThisPrefs", MODE_PRIVATE)
-        val sharedPref = getSharedPreferences("taskbar_settings", MODE_PRIVATE)
-
-        val isAutoKeyboardEnabled = sharedPref.getBoolean("auto_keyboard", false)
+        serviceScope.launch(Dispatchers.IO) {
+            getOrRefreshAppCache()
+        }
 
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -451,35 +456,13 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                 val contactResultsDeferred = async(Dispatchers.IO) { performContactSearch(query) }
                 val settingResultsDeferred = async(Dispatchers.Default) { performSettingsSearch(query) }
 
-                val appPackageNames = appResultsDeferred.await()
+                val appSearchResults = appResultsDeferred.await()
                 val contactSearchResults = contactResultsDeferred.await()
                 val settingActions = settingResultsDeferred.await()
 
                 withContext(Dispatchers.Main) {
                     val combinedResults = mutableListOf<SearchResult>()
-
-                    for (appPackageName in appPackageNames) {
-                        try {
-                            val appInfo = packageManager.getApplicationInfo(appPackageName, 0)
-                            if (appInfo != null) {
-                                val appName = packageManager.getApplicationLabel(appInfo).toString()
-                                combinedResults.add(
-                                    SearchResult(
-                                        SearchResultType.APP,
-                                        "App: $appName",
-                                        appPackageName,
-                                        0L,
-                                        null,
-                                        isFavoriteApp(appPackageName)
-                                    )
-                                )
-                                Log.d(tag, "Added App: $appName, Package: $appPackageName, Is Favorite: ${isFavoriteApp(appPackageName)}")
-                            }
-                        } catch (e: PackageManager.NameNotFoundException) {
-                            Log.w(tag, "App '$appPackageName' nicht gefunden während der Suche, wird übersprungen.")
-                        }
-                    }
-
+                    combinedResults.addAll(appSearchResults)
                     combinedResults.addAll(contactSearchResults)
 
                     for (settingAction in settingActions) {
@@ -583,27 +566,40 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
     }
 
 
-    private fun performAppSearch(query: String): List<String> {
-        val packageManager = applicationContext.packageManager
-        val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-        val filteredApps = mutableListOf<String>()
-
-        val lowerCaseQuery = query.lowercase()
-
-        for (app in apps) {
-            try {
-                val appName = packageManager.getApplicationLabel(app).toString()
-                if (appName.lowercase().contains(lowerCaseQuery) &&
-                    (packageManager.getLaunchIntentForPackage(app.packageName) != null)
-                ) {
-                    filteredApps.add(app.packageName)
+    private suspend fun getOrRefreshAppCache(): List<CachedAppItem> {
+        return cachedInstalledApps ?: withContext(Dispatchers.IO) {
+            val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+            val list = mutableListOf<CachedAppItem>()
+            for (app in apps) {
+                try {
+                    if (packageManager.getLaunchIntentForPackage(app.packageName) != null) {
+                        val label = packageManager.getApplicationLabel(app).toString()
+                        list.add(CachedAppItem(app.packageName, label, label.lowercase()))
+                    }
+                } catch (e: Exception) {
+                    Log.e(tag, "Fehler beim Verarbeiten von App ${app.packageName}: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.e(tag, "Fehler beim Verarbeiten von App ${app.packageName}: ${e.message}")
             }
+            cachedInstalledApps = list
+            list
         }
+    }
+
+    private suspend fun performAppSearch(query: String): List<SearchResult> {
+        val apps = getOrRefreshAppCache()
+        val lowerCaseQuery = query.lowercase()
+        val filteredApps = apps.filter { it.lowerCaseAppName.contains(lowerCaseQuery) }
         Log.d(tag, "App search for '$query' found ${filteredApps.size} results.")
-        return filteredApps
+        return filteredApps.map { app ->
+            SearchResult(
+                SearchResultType.APP,
+                "App: ${app.appName}",
+                app.packageName,
+                0L,
+                null,
+                isFavoriteApp(app.packageName)
+            )
+        }
     }
 
     private fun openApp(packageName: String) {
@@ -769,114 +765,108 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
 
     // ANPASSUNG: Geänderte Speichermethode von Set<String> zu einem kommagetrennten String
     private fun getSavedFavoritePackages(): MutableList<String> {
+        cachedFavoritesList?.let { return it }
+
         val favoritesString = favoriteSharedPreferences.getString(FAVORITES_KEY, null)
-        // NEUES LOGGING: Was kommt aus den Prefs
         Log.d(tag, "FAV_LADE_DEBUG: favoritesString aus Prefs: $favoritesString")
 
-        return if (favoritesString.isNullOrEmpty()) {
+        val packageList = if (favoritesString.isNullOrEmpty()) {
             mutableListOf()
         } else {
-            // KORRIGIERT: Splitten, Leerzeichen entfernen (.trim()) und leere Einträge filtern (.filter)
-            val packageList = favoritesString.split(",")
-                .map { it.trim() }          // Leerzeichen entfernen
-                .filter { it.isNotEmpty() } // Leere Strings entfernen (wichtig bei z.B. führendem Komma)
+            favoritesString.split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
                 .toMutableList()
-
-            Log.d(tag, "FAV_LADE_DEBUG: Paket-Liste nach Bereinigung: $packageList")
-            return packageList
         }
+        cachedFavoritesList = packageList
+        cachedFavoritesSet = packageList.toSet()
+        Log.d(tag, "FAV_LADE_DEBUG: Paket-Liste nach Bereinigung: $packageList")
+        return packageList
     }
 
-    // ANPASSUNG: Geänderte Speichermethode von Set<String> zu einem kommagetrennten String
     private fun saveFavoritePackages(favorites: List<String>) {
         val favoritesString = favorites.joinToString(",")
         favoriteSharedPreferences.edit().putString(FAVORITES_KEY, favoritesString).apply()
+        cachedFavoritesList = favorites.toMutableList()
+        cachedFavoritesSet = favorites.toSet()
     }
 
-    // ANPASSUNG: Arbeitet jetzt mit der geordneten Liste
     private fun addFavoriteApp(packageName: String) {
         val currentFavorites = getSavedFavoritePackages()
-        if (!currentFavorites.contains(packageName)) { // Prüfe, ob die App nicht bereits in der Liste ist
-            currentFavorites.add(packageName) // Füge am Ende hinzu, um Reihenfolge zu wahren
+        if (!currentFavorites.contains(packageName)) {
+            currentFavorites.add(packageName)
             saveFavoritePackages(currentFavorites)
             Toast.makeText(this, "App zu Favoriten hinzugefügt.", Toast.LENGTH_SHORT).show()
-            loadFavoriteApps() // Lade neu, um Anzeige zu aktualisieren
+            loadFavoriteApps()
         } else {
             Toast.makeText(this, "App bereits in Favoriten.", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // ANPASSUNG: Arbeitet jetzt mit der geordneten Liste
     private fun removeFavoriteApp(packageName: String) {
         val currentFavorites = getSavedFavoritePackages()
-        if (currentFavorites.remove(packageName)) { // Entferne aus der Liste
+        if (currentFavorites.remove(packageName)) {
             saveFavoritePackages(currentFavorites)
             Toast.makeText(this, "App aus Favoriten entfernt.", Toast.LENGTH_SHORT).show()
-            loadFavoriteApps() // Lade neu, um Anzeige zu aktualisieren
+            loadFavoriteApps()
         } else {
             Toast.makeText(this, "App nicht in Favoriten gefunden.", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // ANPASSUNG: Prüft gegen die geordnete Liste
-    private fun isFavoriteApp(packageName: String): Boolean { // Auf 'fun' geändert, da es von außen aufgerufen wird
-        return getSavedFavoritePackages().contains(packageName)
+    private fun isFavoriteApp(packageName: String): Boolean {
+        if (cachedFavoritesSet == null) {
+            getSavedFavoritePackages()
+        }
+        return cachedFavoritesSet?.contains(packageName) ?: false
     }
 
-    // ANPASSUNG: Entfernt .sorted() und verwendet die gespeicherte Reihenfolge
     private fun loadFavoriteApps() {
         Log.d(tag, "Lade Favoriten-Apps...")
-        // HIER WICHTIG: KEIN .sorted() MEHR AUFRUFEN! Die Reihenfolge kommt jetzt aus dem Speicher.
-        val allFavoritePackages = getSavedFavoritePackages() // Gibt bereits eine Liste in der richtigen Reihenfolge zurück
-        val allFavoriteAppInfos = mutableListOf<AppInfo>()
+        serviceScope.launch {
+            val allFavoriteAppInfos = mutableListOf<AppInfo>()
+            val packagesToRemove = mutableListOf<String>()
 
-        // Liste der zu entfernenden Pakete, falls Apps deinstalliert wurden
-        val packagesToRemove = mutableListOf<String>()
+            val allFavoritePackages = getSavedFavoritePackages()
 
-        for (packageName in allFavoritePackages) {
-            try {
-                val appInfo = packageManager.getApplicationInfo(packageName, 0)
-                val appName = packageManager.getApplicationLabel(appInfo).toString()
-                val appIcon = packageManager.getApplicationIcon(appInfo)
-                // Passe den AppInfo-Konstruktor an deine Definition an.
-                // Ich nehme an, er ist: AppInfo(packageName, appName, appIcon, launchIntent, isFavorite)
-                allFavoriteAppInfos.add(AppInfo(packageName, appName, appIcon, packageManager.getLaunchIntentForPackage(packageName), true))
-            } catch (e: PackageManager.NameNotFoundException) {
-                Log.w(tag, "Favoriten-App '$packageName' nicht gefunden, markiere sie zum Entfernen.", e)
-                packagesToRemove.add(packageName) // Füge zur Liste der zu entfernenden Pakete hinzu
+            withContext(Dispatchers.IO) {
+                for (packageName in allFavoritePackages) {
+                    try {
+                        val appInfo = packageManager.getApplicationInfo(packageName, 0)
+                        val appName = packageManager.getApplicationLabel(appInfo).toString()
+                        val appIcon = packageManager.getApplicationIcon(appInfo)
+                        allFavoriteAppInfos.add(AppInfo(packageName, appName, appIcon, packageManager.getLaunchIntentForPackage(packageName), true))
+                    } catch (e: PackageManager.NameNotFoundException) {
+                        Log.w(tag, "Favoriten-App '$packageName' nicht gefunden, markiere sie zum Entfernen.", e)
+                        packagesToRemove.add(packageName)
+                    }
+                }
             }
-        }
 
-        // Entferne alle markierten Apps NACHDEM die Iteration abgeschlossen ist
-        if (packagesToRemove.isNotEmpty()) {
-            val currentFavorites = getSavedFavoritePackages().toMutableList()
-            currentFavorites.removeAll(packagesToRemove)
-            saveFavoritePackages(currentFavorites)
-            // Nach dem Entfernen und Speichern, die Favoriten erneut laden,
-            // um sicherzustellen, dass die Anzeige dem neuen Zustand entspricht.
-            loadFavoriteApps()
-            return // Beende die aktuelle Ausführung, da loadFavoriteApps() sich selbst neu aufruft
-        }
+            if (packagesToRemove.isNotEmpty()) {
+                val currentFavorites = getSavedFavoritePackages().toMutableList()
+                currentFavorites.removeAll(packagesToRemove)
+                saveFavoritePackages(currentFavorites)
+                loadFavoriteApps()
+                return@launch
+            }
 
-        //Neue Favoritenanzahl Logik
+            val sharedPref = getSharedPreferences("taskbar_settings", Context.MODE_PRIVATE)
+            val isSwitchActive = sharedPref.getBoolean("auto_keyboard", false)
+            Log.d("SearchApp", "Switch ist: $isSwitchActive - Limit gesetzt auf: ${if (isSwitchActive) 7 else 4}")
 
-        val sharedPref = getSharedPreferences("taskbar_settings", Context.MODE_PRIVATE)
-        val isSwitchActive = sharedPref.getBoolean("auto_keyboard", false)
-        Log.d("SearchApp", "Switch ist: $isSwitchActive - Limit gesetzt auf: ${if (isSwitchActive) 7 else 4}")
+            val favoritesLimit = if (isSwitchActive) 7 else 4
+            val favoritePages = allFavoriteAppInfos.chunked(favoritesLimit)
+            favoritePagesAdapter?.updatePages(favoritePages)
 
-        val favoritesLimit = if (isSwitchActive) 7 else 4
-
-        val favoritePages = allFavoriteAppInfos.chunked(favoritesLimit)
-        favoritePagesAdapter?.updatePages(favoritePages)
-
-
-        if (favoritePages.isEmpty()) {
-            favoritesRecyclerView.visibility = View.GONE
-            pageIndicatorContainer.visibility = View.GONE
-        } else {
-            favoritesRecyclerView.visibility = View.VISIBLE
-            pageIndicatorContainer.visibility = View.VISIBLE
-            updatePageIndicators(0) // Startseite auswählen
+            if (favoritePages.isEmpty()) {
+                favoritesRecyclerView.visibility = View.GONE
+                pageIndicatorContainer.visibility = View.GONE
+            } else {
+                favoritesRecyclerView.visibility = View.VISIBLE
+                pageIndicatorContainer.visibility = View.VISIBLE
+                updatePageIndicators(0)
+            }
         }
     }
 

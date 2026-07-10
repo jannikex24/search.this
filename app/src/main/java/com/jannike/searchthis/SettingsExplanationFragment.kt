@@ -54,7 +54,7 @@ class SettingsExplanationFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        // Wichtig: VideoView null setzen, um Memory Leaks zu vermeiden
+        videoView?.stopPlayback()
         videoView = null
     }
 }
