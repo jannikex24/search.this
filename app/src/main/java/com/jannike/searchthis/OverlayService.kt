@@ -262,105 +262,16 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
             }
 
 
-// Die Positionen der Suchleiste und Favoriten abrufen, um sie später zu prüfen
-            val searchRect = Rect()
-            searchEditText.getHitRect(searchRect)
-            val favoritesRect = Rect()
-            favoritesRecyclerView.getHitRect(favoritesRect)
-
-            overlayView?.post {
-                val searchRect = Rect()
-                searchEditText.getHitRect(searchRect)
-                val favoritesRect = Rect()
-                favoritesRecyclerView.getHitRect(favoritesRect)
-
-                overlayView?.setOnTouchListener { v, event ->
-                    val params = overlayView?.layoutParams as? WindowManager.LayoutParams
-                    if (params == null) return@setOnTouchListener false
-
-                    val isTouchInDragArea = searchRect.contains(event.x.toInt(), event.y.toInt()) ||
-                            favoritesRect.contains(event.x.toInt(), event.y.toInt())
-
-                    when (event.action) {
-
-                        // 1. ACTION_DOWN: Prüfen, ob wir ziehen dürfen
-                        MotionEvent.ACTION_DOWN -> {
-                            // Nur wenn der Touch im Zieh-Bereich startet, setzen wir die Flags
-                            if (isTouchInDragArea) {
-                                initialY = event.rawY.toInt()
-                                initialViewY = params.y
-                                lastX = event.rawX
-                                isDragging = false // Status zurücksetzen
-                                dragStartedInArea = true // WICHTIG: Erlaubnis zum Ziehen speichern
-                                return@setOnTouchListener true
-                            } else {
-                                // Wenn außerhalb des Ziehbereichs gestartet, sofort beenden/schließen
-                                dragStartedInArea = false
-                                val imm =
-                                    getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                                imm.hideSoftInputFromWindow(searchEditText.windowToken, 0)
-                                hideOverlayAnimated()
-                                return@setOnTouchListener true
-                            }
-                        }
-
-                        // 2. ACTION_MOVE: Ziehen fortsetzen, wenn erlaubt (unabhängig von aktueller Fingerposition)
-                        MotionEvent.ACTION_MOVE -> {
-                            // Nur weiterziehen, wenn der Drag im korrekten Bereich gestartet wurde
-                            if (!dragStartedInArea) return@setOnTouchListener false
-
-                            val currentRawY = event.rawY.toInt()
-                            val currentRawX = event.rawX
-
-                            val dy = currentRawY - initialY
-                            val dx = currentRawX - lastX
-
-                            if (!isDragging) {
-                                // Wir starten den Drag erst, wenn die Slop-Toleranz überschritten ist
-                                if (Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
-                                    isDragging = true
-                                }
-                                return@setOnTouchListener true
-                            }
-
-                            // Wenn isDragging true ist, bewegen wir die View
-                            if (isDragging) {
-                                var newY = initialViewY + dy
-
-                                // Begrenzung der Bewegung
-                                val displayMetrics = applicationContext.resources.displayMetrics
-                                val screenHeight = displayMetrics.heightPixels
-                                val minLimit = -10000
-                                val maxLimit = screenHeight - (overlayView?.height ?: 0)
-
-                                newY = newY.coerceIn(minLimit, maxLimit)
-
-                                params.y = newY
-                                windowManager?.updateViewLayout(overlayView, params)
-                                return@setOnTouchListener true
-                            }
-                            return@setOnTouchListener true
-                        }
-
-                        // 3. ACTION_UP: Speichern und Status zurücksetzen
-                        MotionEvent.ACTION_UP -> {
-                            // Speichern nur, wenn tatsächlich gezogen wurde
-                            if (isDragging) {
-                                settingsSharedPreferences.edit()
-                                    .putInt("overlay_y_position", params.y)
-                                    .apply()
-                            }
-                            isDragging = false
-                            dragStartedInArea = false // Status zurücksetzen
-                            return@setOnTouchListener true
-                        }
-
-                        // 4. Andere Events
-                        else -> return@setOnTouchListener false
-                    }
+            (overlayView as? DraggableOverlayLayout)?.setupDrag(
+                windowManager = windowManager!!,
+                params = params!!,
+                sharedPrefs = settingsSharedPreferences,
+                onHideRequested = {
+                    val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.hideSoftInputFromWindow(searchEditText.windowToken, 0)
+                    hideOverlayAnimated()
                 }
-
-            }
+            )
         }
     }
 
