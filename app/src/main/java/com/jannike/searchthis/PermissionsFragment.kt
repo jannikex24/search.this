@@ -1,29 +1,20 @@
 package com.jannike.searchthis
 
-
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
-import androidx.fragment.app.Fragment
-import com.google.android.material.button.MaterialButton
-import android.widget.VideoView
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 
-
-
-class PermissionsFragment : Fragment() {
-
-    // Deklariere videoView als nullable, um den Lebenszyklus-Zustand zu verwalten
-    private var videoView: VideoView? = null
-    private var videoUri: Uri? = null
+/**
+ * Berechtigungs-Seite: gemeinsames Video-Verhalten aus [VideoPageFragment],
+ * zusätzlich die Buttons/Labels für Overlay- und Kontakte-Berechtigung.
+ */
+class PermissionsFragment : VideoPageFragment() {
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -31,29 +22,8 @@ class PermissionsFragment : Fragment() {
         // Hier passiert etwas, nachdem der Nutzer geklickt hat (optional)
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View? {
-        return inflater.inflate(R.layout.fragment_permissions, container, false)
-    }
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        // Initialisiere die VideoView, sobald die View erstellt ist
-        videoView = view.findViewById(R.id.video_view)
-
-        // Initialisiere die URI nur einmal
-        if (videoUri == null) {
-            val packageName = requireContext().packageName
-            videoUri = Uri.parse("android.resource://$packageName/${R.raw.animation_permissions_new}")
-        }
-
-        videoView?.setVideoURI(videoUri)
-        videoView?.setOnPreparedListener { mp ->
-            mp.isLooping = true
-        }
 
         val overlayPermissionLabel: TextView? = view.findViewById(R.id.overlayPermissionLabel)
         val contactsPermissionLabel: TextView? = view.findViewById(R.id.contactsPermissionLabel)
@@ -78,27 +48,18 @@ class PermissionsFragment : Fragment() {
 
         val contactsPermissionButton: MaterialButton? = view.findViewById(R.id.contactsPermissionButton)
         contactsPermissionButton?.setOnClickListener {
-            requestPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+            requestPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         }
     }
 
-
-    override fun onResume() {
-        super.onResume()
-        // Startet das Video, wenn das Fragment in den Vordergrund kommt
-        videoView?.start()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // Pausiert das Video, wenn das Fragment nicht mehr sichtbar ist
-        videoView?.pause()
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        // Wichtig: Setzt die VideoView auf null, um Memory Leaks zu vermeiden
-        videoView?.stopPlayback() // Stoppt die Wiedergabe komplett
-        videoView = null // Nullt die Referenz
+    companion object {
+        fun newInstance(): PermissionsFragment =
+            PermissionsFragment().apply {
+                arguments = createArgs(
+                    R.layout.fragment_permissions,
+                    R.id.video_view,
+                    R.raw.animation_permissions_new
+                )
+            }
     }
 }

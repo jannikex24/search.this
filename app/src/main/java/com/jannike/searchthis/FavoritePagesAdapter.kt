@@ -15,7 +15,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 
@@ -50,7 +49,6 @@ class FavoritePagesAdapter(
 
 
 
-    @RequiresApi(Build.VERSION_CODES.N)
     override fun onBindViewHolder(holder: FavoritePageViewHolder, position: Int) {
         val currentPageApps = favoritePages[position]
         val pageLayout = holder.view as LinearLayout

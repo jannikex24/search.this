@@ -30,7 +30,6 @@ class AddFavoritesActivity : AppCompatActivity(), AppSelectionListener {
         appsRecyclerView = findViewById(R.id.appsRecyclerView)
 
         addButton = findViewById<TextView>(R.id.Add_button) // Korrekte Initialisierung
-        val installedApps = loadInstalledApps()
         // Initialisierung von SharedPreferences (KEIN 'private' oder 'val' verwenden)
         sharedPreferences = getSharedPreferences(FAVORITES_PREFS_NAME, MODE_PRIVATE)
 
@@ -97,7 +96,6 @@ class AddFavoritesActivity : AppCompatActivity(), AppSelectionListener {
 
             val appName = resolveInfo.loadLabel(pm).toString()
             val appIcon = resolveInfo.loadIcon(pm)
-            val launchIntent = pm.getLaunchIntentForPackage(packageName)
 
             // NEU: AppInfo mit allen benötigten Feldern erstellen
             appList.add(
@@ -105,7 +103,6 @@ class AddFavoritesActivity : AppCompatActivity(), AppSelectionListener {
                     packageName,
                     appName,
                     appIcon, // Wichtig: appIcon ist hier ein Drawable
-                    launchIntent,
                     isFavorite = false
                 )
             )
@@ -117,22 +114,16 @@ class AddFavoritesActivity : AppCompatActivity(), AppSelectionListener {
     private fun getSavedFavoritePackages(): MutableList<String> {
         val favoritesString = sharedPreferences.getString(FAVORITES_KEY, null)
         Log.d(TAG, "Laden: favoritesString vor Split: $favoritesString")
-        return if (favoritesString.isNullOrEmpty()) {
-            mutableListOf()
-        } else {
-            // NEU: Verwenden Sie .map { it.trim() } um ALLE Leerzeichen zu entfernen
-            val list = favoritesString.split(",")
-                .map { it.trim() }
-                .toMutableList()
+        // Gemeinsames Format mit dem OverlayService (siehe SearchLogic.kt): trimmen, leere Einträge und Duplikate entfernen
+        val list = parseFavorites(favoritesString).toMutableList()
 
-            // Log, was nach dem Trimmen geladen wird
-            Log.d(TAG, "Laden: Favoriten-Liste nach Trimmen: $list")
-            return list
-        }
+        // Log, was nach dem Trimmen geladen wird
+        Log.d(TAG, "Laden: Favoriten-Liste nach Trimmen: $list")
+        return list
     }
 
     private fun saveFavoritePackages(favorites: List<String>) {
-        val favoritesString = favorites.joinToString(",")
+        val favoritesString = serializeFavorites(favorites)
         Log.d(TAG, "Speichern: favoritesString: $favoritesString")
         sharedPreferences.edit { putString(FAVORITES_KEY, favoritesString) }
     }

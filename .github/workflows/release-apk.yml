@@ -2,7 +2,7 @@ name: Build and Upload APK to Release
 
 on:
   release:
-    types: [published, created]
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -25,18 +25,37 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
-      - name: Build Installable APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Decode release keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::error::Repository secret SIGNING_KEYSTORE_BASE64 is missing or empty. Add the base64-encoded release keystore (plus SIGNING_KEYSTORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD) under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Run unit tests and build signed release APK
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
 
       - name: Rename APK to proper filename
         run: |
           mkdir -p release-apk
           if [ -n "${{ github.event.release.tag_name }}" ]; then
             VERSION_TAG="${{ github.event.release.tag_name }}"
-            cp app/build/outputs/apk/debug/app-debug.apk "release-apk/Searchthis-${VERSION_TAG}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "release-apk/Searchthis-${VERSION_TAG}.apk"
           else
-            cp app/build/outputs/apk/debug/app-debug.apk "release-apk/Searchthis.apk"
+            cp app/build/outputs/apk/release/app-release.apk "release-apk/Searchthis.apk"
           fi
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Upload APK to GitHub Release
         if: github.event_name == 'release'
