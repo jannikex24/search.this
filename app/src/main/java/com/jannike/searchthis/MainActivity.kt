@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 if (!Settings.canDrawOverlays(this)) {
                     println(getString(R.string.checkandrequestpermissions_1))
+                    finish()
                 } else {
                     println(getString(R.string.checkandrequestpermissions_2))
                     checkAndRequestContactsPermission()
@@ -51,6 +52,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startOverlayServiceAndFinish() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            finish()
+            return
+        }
         Intent(this, OverlayService::class.java).also { intent ->
             startService(intent)
         }
@@ -120,18 +125,11 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(this, SetupWizardActivity::class.java)
             startActivity(intent)
             finish() // MainActivity beenden, damit SetupWizardActivity der Task-Root ist
-        } else {
-// Setup ist abgeschlossen. Jetzt die Overlay-Berechtigung prüfen/anfordern
-            checkAndRequestOverlayPermission()
-            checkAndRequestContactsPermission()
+            return
         }
-
-        if (intent.action == "com.jannike.searchthis.WIDGET_SEARCH") {
-            // Hier können Sie Ihre Suchfunktion starten
-            startOverlayServiceAndFinish()
-
+// Setup ist abgeschlossen. Jetzt die Overlay-Berechtigung prüfen/anfordern
+        checkAndRequestOverlayPermission()
     }
-}
 
 
 }

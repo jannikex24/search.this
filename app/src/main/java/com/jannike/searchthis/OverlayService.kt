@@ -1,34 +1,29 @@
 package com.jannike.searchthis
 
-import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.AccessibilityServiceInfo
+import android.Manifest
 import android.animation.Animator // Import für Animator
 import android.animation.AnimatorListenerAdapter // Import für AnimatorListenerAdapter
-import android.app.ActivityOptions
 import android.app.AlertDialog
+import android.app.Service
 import android.content.ActivityNotFoundException
-import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.Log
-import android.view.DragEvent
 import android.view.KeyEvent
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -37,20 +32,19 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper // Import für PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import android.view.accessibility.AccessibilityEvent // Hinzugefügt: Import für AccessibilityEvent
-import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.core.content.edit
 
 // Definiere die maximale Anzahl von Favoriten pro Seite
@@ -61,7 +55,7 @@ data class CachedAppItem(
     val lowerCaseAppName: String
 )
 
-class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickListener, FavoriteItemClickListener {
+class OverlayService : Service(), SearchResultAdapter.OnItemClickListener, FavoriteItemClickListener {
 
     private val tag = "OverlayService"
     private var overlayView: View? = null
@@ -77,8 +71,13 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
     private var searchRunnable: Runnable? = null
     private var searchJob: Job? = null
 
-    private var cachedInstalledApps: List<CachedAppItem>? = null
-    private var cachedFavoritesList: MutableList<String>? = null
+    // Wird einmalig in onCreate gestartet; die App-Suche wartet darauf
+    private lateinit var installedAppsDeferred: Deferred<List<CachedAppItem>>
+
+    // Unveränderliche Caches: werden bei Änderungen ersetzt, nie verändert (sicher für Zugriffe von Dispatchers.IO)
+    @Volatile
+    private var cachedFavoritesList: List<String>? = null
+    @Volatile
     private var cachedFavoritesSet: Set<String>? = null
 
     private val FAVORITES_PREFS_NAME = "favorite_app_packages"
@@ -95,13 +94,6 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
     // Korrektur: searchResultsRecyclerView als Klassen-Property deklarieren
     private lateinit var searchResultsRecyclerView: RecyclerView
 
-    private var initialViewY: Int = 0
-    private var initialY: Int = 0
-    private var isDragging = false    // Flag, um zu steuern, ob wir gerade ziehen
-    private var dragStartedInArea = false // NEU: Flag, ob der Drag im korrekten Bereich gestartet wurde
-    private val touchSlop: Int by lazy { ViewConfiguration.get(applicationContext).scaledTouchSlop }
-    private var lastX = 0f
-
 
     private var params: WindowManager.LayoutParams? = null
 
@@ -115,8 +107,8 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
         favoriteSharedPreferences = getSharedPreferences(FAVORITES_PREFS_NAME, MODE_PRIVATE)
         settingsSharedPreferences = getSharedPreferences("SearchThisPrefs", MODE_PRIVATE)
 
-        serviceScope.launch(Dispatchers.IO) {
-            getOrRefreshAppCache()
+        installedAppsDeferred = serviceScope.async(Dispatchers.IO) {
+            loadInstalledAppCache()
         }
 
 
@@ -275,23 +267,8 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
         }
     }
 
-    override fun onServiceConnected() {
-        Log.d(tag, "onServiceConnected")
-        val info = AccessibilityServiceInfo().apply {
-            eventTypes = AccessibilityEvent.TYPES_ALL_MASK
-            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            notificationTimeout = 100
-        }
-        this.serviceInfo = info
-    }
-
-    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
-        // Nicht benötigt für diese App-Logik, aber muss implementiert werden
-    }
-
-    override fun onInterrupt() {
-        Log.d(tag, "onInterrupt")
-    }
+    // Der Service wird nur per startService gestartet, nicht gebunden
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         super.onDestroy()
@@ -326,7 +303,7 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                         addFavoriteApp(packageName)
                     }
                 } else {
-                    Toast.makeText(this, "Nur Apps können zu Favoriten hinzugefügt werden.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.overlay_only_apps_favorites), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -344,13 +321,13 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
 
     override fun onRemoveFavoriteClick(appInfo: AppInfo) {
         AlertDialog.Builder(this)
-            .setTitle("Favorit entfernen?")
-            .setMessage("Möchten Sie ${appInfo.appName} wirklich aus Ihren Favoriten entfernen?")
-            .setPositiveButton("Entfernen") { dialog, _ ->
+            .setTitle(getString(R.string.remove_favorite_title))
+            .setMessage(getString(R.string.remove_favorite_message, appInfo.appName))
+            .setPositiveButton(getString(R.string.remove_favorite_confirm)) { dialog, _ ->
                 removeFavoriteApp(appInfo.packageName)
                 dialog.dismiss()
             }
-            .setNegativeButton("Abbrechen") { dialog, _ ->
+            .setNegativeButton(getString(R.string.Contactpermissiondialog_4)) { dialog, _ ->
                 dialog.dismiss()
             }
             .show()
@@ -369,19 +346,18 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
 
                 val appSearchResults = appResultsDeferred.await()
                 val contactSearchResults = contactResultsDeferred.await()
-                val settingActions = settingResultsDeferred.await()
+                val settingMatches = settingResultsDeferred.await()
 
                 withContext(Dispatchers.Main) {
                     val combinedResults = mutableListOf<SearchResult>()
                     combinedResults.addAll(appSearchResults)
                     combinedResults.addAll(contactSearchResults)
 
-                    for (settingAction in settingActions) {
-                        val settingDisplayName = settingAction.removePrefix("android.settings.").replace("_", " ").capitalizeWords()
+                    for ((settingDisplayName, settingAction) in settingMatches) {
                         combinedResults.add(
                             SearchResult(
                                 SearchResultType.SETTING,
-                                "Einstellung: $settingDisplayName",
+                                getString(R.string.search_result_setting, settingDisplayName),
                                 settingAction,
                                 0L,
                                 null,
@@ -421,7 +397,7 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                                 hideOverlayAnimated()
                             } else {
                                 Log.e(tag, "Fehler beim automatischen Öffnen von '${singleResult.displayName}', Overlay bleibt offen.")
-                                Toast.makeText(this@OverlayService, "Fehler beim Öffnen von ${singleResult.displayName}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@OverlayService, getString(R.string.error_opening, singleResult.displayName), Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -431,7 +407,7 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                     Log.d(tag, "Suchjob abgebrochen für Query: $query")
                 } else {
                     Log.e(tag, "Fehler bei asynchroner Suche: ${e.message}", e)
-                    Toast.makeText(this@OverlayService, "Fehler bei der Suche: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@OverlayService, getString(R.string.error_search, e.message), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -477,34 +453,33 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
     }
 
 
-    private suspend fun getOrRefreshAppCache(): List<CachedAppItem> {
-        return cachedInstalledApps ?: withContext(Dispatchers.IO) {
-            val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-            val list = mutableListOf<CachedAppItem>()
-            for (app in apps) {
-                try {
-                    if (packageManager.getLaunchIntentForPackage(app.packageName) != null) {
-                        val label = packageManager.getApplicationLabel(app).toString()
-                        list.add(CachedAppItem(app.packageName, label, label.lowercase()))
-                    }
-                } catch (e: Exception) {
-                    Log.e(tag, "Fehler beim Verarbeiten von App ${app.packageName}: ${e.message}")
+    // Lädt alle startbaren Apps mit EINER PackageManager-Abfrage (läuft auf Dispatchers.IO).
+    // Wirft nie, da ein Fehler hier sonst die gesamte Suche (und damit die App) abstürzen ließe.
+    private fun loadInstalledAppCache(): List<CachedAppItem> {
+        return try {
+            val pm = packageManager
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(launcherIntent, 0)
+                .distinctBy { it.activityInfo.packageName }
+                .map { resolveInfo ->
+                    val label = resolveInfo.loadLabel(pm).toString()
+                    CachedAppItem(resolveInfo.activityInfo.packageName, label, label.lowercase())
                 }
-            }
-            cachedInstalledApps = list
-            list
+        } catch (e: Exception) {
+            Log.e(tag, "Fehler beim Laden der installierten Apps: ${e.message}", e)
+            emptyList()
         }
     }
 
     private suspend fun performAppSearch(query: String): List<SearchResult> {
-        val apps = getOrRefreshAppCache()
+        val apps = installedAppsDeferred.await()
         val lowerCaseQuery = query.lowercase()
         val filteredApps = apps.filter { it.lowerCaseAppName.contains(lowerCaseQuery) }
         Log.d(tag, "App search for '$query' found ${filteredApps.size} results.")
         return filteredApps.map { app ->
             SearchResult(
                 SearchResultType.APP,
-                "App: ${app.appName}",
+                getString(R.string.search_result_app, app.appName),
                 app.packageName,
                 0L,
                 null,
@@ -520,18 +495,23 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 launchIntentViaTrampoline(launchIntent, "Fehler beim Starten von App '$packageName': ")
             } else {
-                Toast.makeText(this, "App '$packageName' kann nicht gestartet werden.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.error_app_cannot_start, packageName), Toast.LENGTH_SHORT).show()
                 Log.w(tag, "Launch-Intent für App '$packageName' ist null.")
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Fehler beim Starten von App '$packageName': ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.error_app_start, packageName, e.message), Toast.LENGTH_SHORT).show()
             Log.e(tag, "Allgemeiner Fehler beim Starten von App '$packageName': ${e.message}", e)
         }
     }
 
     private fun performContactSearch(query: String): List<SearchResult> {
+        // Ohne Kontakt-Berechtigung würde query() eine SecurityException werfen und die Suche abstürzen lassen
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            Log.d(tag, "Contact search skipped: READ_CONTACTS not granted.")
+            return emptyList()
+        }
+
         val contactResults = mutableListOf<SearchResult>()
-        val lowerCaseQuery = query.lowercase()
         val contentResolver = contentResolver
 
         val projection = arrayOf(
@@ -540,13 +520,20 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
             ContactsContract.Contacts.LOOKUP_KEY
         )
 
-        val cursor = contentResolver.query(
-            ContactsContract.Contacts.CONTENT_URI,
-            projection,
-            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} LIKE ?",
-            arrayOf("%$lowerCaseQuery%"),
-            null
-        )
+        // CONTENT_FILTER_URI: der Provider übernimmt das Matching (Groß-/Kleinschreibung, Umlaute, keine LIKE-Wildcards)
+        val filterUri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(query))
+        val cursor = try {
+            contentResolver.query(
+                filterUri,
+                projection,
+                null,
+                null,
+                null
+            )
+        } catch (e: SecurityException) {
+            Log.w(tag, "Contact search failed: missing permission.", e)
+            return emptyList()
+        }
 
         cursor?.use {
             val nameColumnIndex = it.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
@@ -563,7 +550,7 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                         contactResults.add(
                             SearchResult(
                                 SearchResultType.CONTACT,
-                                "Kontakt: $name",
+                                getString(R.string.search_result_contact, name),
                                 name,
                                 id,
                                 lookupKey
@@ -610,56 +597,50 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
             launchIntentViaTrampoline(fallbackIntent, "openContactDetails: Letzter Versuch (Namenssuche) fehlgeschlagen für Kontakt '$contactName': ")
 
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "Fehler beim Öffnen von Kontakt '$contactName': Keine passende App gefunden.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.error_contact_no_app, contactName), Toast.LENGTH_SHORT).show()
             Log.e(tag, "openContactDetails: ActivityNotFoundException für Kontakt '$contactName': ${e.message}. Kontakt konnte nicht geöffnet werden.", e)
         } catch (e: Exception) {
-            Toast.makeText(this, "openContactDetails: Allgemeiner Fehler beim Öffnen von Kontakt '$contactName': ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.error_contact_open, contactName, e.message), Toast.LENGTH_SHORT).show()
             Log.e(tag, "openContactDetails: Allgemeiner Fehler beim Öffnen von Kontakt '$contactName': ${e.message}", e)
         }
     }
 
 
-    private fun performSettingsSearch(query: String): List<String> {
-        val settingsActions = mutableListOf<String>()
-        val lowerCaseQuery = query.lowercase()
+    // Liefert Paare aus lokalisiertem Anzeigenamen und Settings-Action
+    private fun performSettingsSearch(query: String): List<Pair<String, String>> {
+        val settingsEntries = listOf(
+            R.string.setting_name_wifi to Settings.ACTION_WIFI_SETTINGS,
+            R.string.setting_name_bluetooth to Settings.ACTION_BLUETOOTH_SETTINGS,
+            R.string.setting_name_display to Settings.ACTION_DISPLAY_SETTINGS,
+            R.string.setting_name_sound to Settings.ACTION_SOUND_SETTINGS,
+            R.string.setting_name_storage to Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
+            R.string.setting_name_battery to Settings.ACTION_BATTERY_SAVER_SETTINGS,
+            R.string.setting_name_network to Settings.ACTION_WIRELESS_SETTINGS,
+            R.string.setting_name_data_usage to Settings.ACTION_DATA_USAGE_SETTINGS,
+            R.string.setting_name_app_info to Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            R.string.setting_name_apps to Settings.ACTION_APPLICATION_SETTINGS,
+            R.string.setting_name_location to Settings.ACTION_LOCATION_SOURCE_SETTINGS,
+            R.string.setting_name_security to Settings.ACTION_SECURITY_SETTINGS,
+            R.string.setting_name_language to Settings.ACTION_LOCALE_SETTINGS,
+            R.string.setting_name_date to Settings.ACTION_DATE_SETTINGS,
+            R.string.setting_name_device_info to Settings.ACTION_DEVICE_INFO_SETTINGS,
+            R.string.setting_name_accessibility to Settings.ACTION_ACCESSIBILITY_SETTINGS,
+            R.string.setting_name_developer to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+            R.string.setting_name_privacy to Settings.ACTION_PRIVACY_SETTINGS,
+            R.string.setting_name_home to Settings.ACTION_HOME_SETTINGS,
+            R.string.setting_name_keyboard to Settings.ACTION_INPUT_METHOD_SETTINGS,
+            R.string.setting_name_printing to Settings.ACTION_PRINT_SETTINGS,
+            R.string.setting_name_nfc to Settings.ACTION_NFC_SETTINGS,
+            R.string.setting_name_vpn to Settings.ACTION_VPN_SETTINGS,
+            R.string.setting_name_notifications to Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        ).map { (nameResId, action) -> getString(nameResId) to action }
 
-        val settingsMap = mapOf(
-            "wlan" to Settings.ACTION_WIFI_SETTINGS,
-            "bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS,
-            "display" to Settings.ACTION_DISPLAY_SETTINGS,
-            "ton" to Settings.ACTION_SOUND_SETTINGS,
-            "speicher" to Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
-            "akku" to Settings.ACTION_BATTERY_SAVER_SETTINGS,
-            "netzwerk" to Settings.ACTION_WIRELESS_SETTINGS,
-            "datenverbrauch" to Settings.ACTION_DATA_USAGE_SETTINGS,
-            "app info" to Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            "apps" to Settings.ACTION_APPLICATION_SETTINGS,
-            "standort" to Settings.ACTION_LOCATION_SOURCE_SETTINGS,
-            "sicherheit" to Settings.ACTION_SECURITY_SETTINGS,
-            "sprache" to Settings.ACTION_LOCALE_SETTINGS,
-            "datum" to Settings.ACTION_DATE_SETTINGS,
-            "über das telefon" to Settings.ACTION_DEVICE_INFO_SETTINGS,
-            "bedienungshilfen" to Settings.ACTION_ACCESSIBILITY_SETTINGS,
-            "entwicklereinstellungen" to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
-            "datenschutz" to Settings.ACTION_PRIVACY_SETTINGS,
-            "launcher" to Settings.ACTION_HOME_SETTINGS,
-            "tastatur" to Settings.ACTION_INPUT_METHOD_SETTINGS,
-            "drucker" to Settings.ACTION_PRINT_SETTINGS,
-            "nfc" to Settings.ACTION_NFC_SETTINGS,
-            "vpn" to Settings.ACTION_VPN_SETTINGS,
-            "benachrichtigungen" to Settings.ACTION_APP_NOTIFICATION_SETTINGS
-        )
-
-        for ((settingName, action) in settingsMap) {
-            if (settingName.contains(lowerCaseQuery) || action.lowercase().contains(lowerCaseQuery)) {
-                val intent = Intent(action)
-                if (intent.resolveActivity(packageManager) != null) {
-                    settingsActions.add(action)
-                }
-            }
+        // Verglichen werden der lokalisierte Name und das Action-Kernwort (siehe matchSettings)
+        val settingsMatches = matchSettings(settingsEntries, query).filter { (_, action) ->
+            Intent(action).resolveActivity(packageManager) != null
         }
-        Log.d(tag, "Settings search for '$query' found ${settingsActions.size} results.")
-        return settingsActions
+        Log.d(tag, "Settings search for '$query' found ${settingsMatches.size} results.")
+        return settingsMatches
     }
 
     private fun openSetting(action: String) {
@@ -668,60 +649,54 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             launchIntentViaTrampoline(intent, "Fehler beim Öffnen von Einstellung '$action': ")
         } catch (e: Exception) {
-            Toast.makeText(this, "Einstellung '$action' nicht gefunden oder kann nicht geöffnet werden.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.error_setting_open, action), Toast.LENGTH_SHORT).show()
             Log.e(tag, "Allgemeiner Fehler beim Öffnen von Einstellung '$action': ${e.message}", e)
         }
     }
 
 
     // ANPASSUNG: Geänderte Speichermethode von Set<String> zu einem kommagetrennten String
-    private fun getSavedFavoritePackages(): MutableList<String> {
+    // Gibt eine unveränderliche Liste zurück; Änderungen erzeugen immer eine neue Liste (siehe saveFavoritePackages)
+    private fun getSavedFavoritePackages(): List<String> {
         cachedFavoritesList?.let { return it }
 
         val favoritesString = favoriteSharedPreferences.getString(FAVORITES_KEY, null)
         Log.d(tag, "FAV_LADE_DEBUG: favoritesString aus Prefs: $favoritesString")
 
-        val packageList = if (favoritesString.isNullOrEmpty()) {
-            mutableListOf()
-        } else {
-            favoritesString.split(",")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .toMutableList()
-        }
-        cachedFavoritesList = packageList
+        // Gemeinsames Format mit AddFavoritesActivity (siehe SearchLogic.kt)
+        val packageList = parseFavorites(favoritesString)
         cachedFavoritesSet = packageList.toSet()
+        cachedFavoritesList = packageList
         Log.d(tag, "FAV_LADE_DEBUG: Paket-Liste nach Bereinigung: $packageList")
         return packageList
     }
 
     private fun saveFavoritePackages(favorites: List<String>) {
-        val favoritesString = favorites.joinToString(",")
-        favoriteSharedPreferences.edit().putString(FAVORITES_KEY, favoritesString).apply()
-        cachedFavoritesList = favorites.toMutableList()
-        cachedFavoritesSet = favorites.toSet()
+        val favoritesCopy = favorites.toList()
+        favoriteSharedPreferences.edit { putString(FAVORITES_KEY, serializeFavorites(favoritesCopy)) }
+        cachedFavoritesSet = favoritesCopy.toSet()
+        cachedFavoritesList = favoritesCopy
     }
 
     private fun addFavoriteApp(packageName: String) {
         val currentFavorites = getSavedFavoritePackages()
         if (!currentFavorites.contains(packageName)) {
-            currentFavorites.add(packageName)
-            saveFavoritePackages(currentFavorites)
-            Toast.makeText(this, "App zu Favoriten hinzugefügt.", Toast.LENGTH_SHORT).show()
+            saveFavoritePackages(currentFavorites + packageName)
+            Toast.makeText(this, getString(R.string.Favorites_3), Toast.LENGTH_SHORT).show()
             loadFavoriteApps()
         } else {
-            Toast.makeText(this, "App bereits in Favoriten.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.Favorites_4), Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun removeFavoriteApp(packageName: String) {
         val currentFavorites = getSavedFavoritePackages()
-        if (currentFavorites.remove(packageName)) {
-            saveFavoritePackages(currentFavorites)
-            Toast.makeText(this, "App aus Favoriten entfernt.", Toast.LENGTH_SHORT).show()
+        if (currentFavorites.contains(packageName)) {
+            saveFavoritePackages(currentFavorites.filter { it != packageName })
+            Toast.makeText(this, getString(R.string.Favorites_1), Toast.LENGTH_SHORT).show()
             loadFavoriteApps()
         } else {
-            Toast.makeText(this, "App nicht in Favoriten gefunden.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.Favorites_2), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -746,7 +721,7 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                         val appInfo = packageManager.getApplicationInfo(packageName, 0)
                         val appName = packageManager.getApplicationLabel(appInfo).toString()
                         val appIcon = packageManager.getApplicationIcon(appInfo)
-                        allFavoriteAppInfos.add(AppInfo(packageName, appName, appIcon, packageManager.getLaunchIntentForPackage(packageName), true))
+                        allFavoriteAppInfos.add(AppInfo(packageName, appName, appIcon, true))
                     } catch (e: PackageManager.NameNotFoundException) {
                         Log.w(tag, "Favoriten-App '$packageName' nicht gefunden, markiere sie zum Entfernen.", e)
                         packagesToRemove.add(packageName)
@@ -755,9 +730,8 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
             }
 
             if (packagesToRemove.isNotEmpty()) {
-                val currentFavorites = getSavedFavoritePackages().toMutableList()
-                currentFavorites.removeAll(packagesToRemove)
-                saveFavoritePackages(currentFavorites)
+                val packagesToRemoveSet = packagesToRemove.toSet()
+                saveFavoritePackages(getSavedFavoritePackages().filter { it !in packagesToRemoveSet })
                 loadFavoriteApps()
                 return@launch
             }
@@ -827,7 +801,7 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
             Log.d(tag, "Intent erfolgreich via PendingIntent/Trampoline gestartet.")
         } catch (e: Exception) {
             Log.e(tag, "${errorMessagePrefix}Fehler beim Starten via Trampoline: ${e.message}", e)
-            Toast.makeText(this, "${errorMessagePrefix}Fehler: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.error_launch_failed, e.message), Toast.LENGTH_SHORT).show()
             if (e is ActivityNotFoundException) {
                 Log.e(tag, "ActivityNotFoundException: Keine passende App/Activity gefunden.")
             }
@@ -865,17 +839,6 @@ class OverlayService : AccessibilityService(), SearchResultAdapter.OnItemClickLi
                 }
             })
 
-    }
-
-
-    private fun String.capitalizeWords(): String =
-        split(" ").joinToString(" ") { it.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() } }
-
-    companion object {
-        private fun Int.dpToPx(overlayService: OverlayService): Int {
-            // 'resources' ist direkt im OverlayService (der ein Context ist) verfügbar
-            return (this * overlayService.resources.displayMetrics.density).toInt()
-        }
     }
 
 
